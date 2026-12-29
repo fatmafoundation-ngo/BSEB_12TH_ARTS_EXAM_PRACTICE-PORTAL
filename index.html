@@ -102,6 +102,26 @@
             <span id="res-total-big" class="text-xl font-semibold text-slate-400">/ 0</span>
             <span id="res-pct-badge" class="px-3 py-1 rounded-xl bg-emerald-100 text-emerald-700 text-sm font-bold">0%</span>
           </div>
+          <div id="res-stats-row" class="grid grid-cols-3 gap-2 max-w-sm mx-auto bg-slate-50 rounded-xl p-2.5 border border-slate-100 text-center">
+            <div>
+              <div class="text-[10px] font-bold text-slate-500 uppercase">Attempts</div>
+              <div id="res-attempts" class="text-sm font-extrabold text-slate-800">0</div>
+            </div>
+            <div class="border-x border-slate-200">
+              <div class="text-[10px] font-bold text-slate-500 uppercase">Previous</div>
+              <div id="res-prev" class="text-sm font-extrabold text-indigo-600">--</div>
+            </div>
+            <div>
+              <div class="text-[10px] font-bold text-slate-500 uppercase">Best</div>
+              <div id="res-best" class="text-sm font-extrabold text-emerald-600">0%</div>
+            </div>
+          </div>
+          <div id="res-history-box" class="hidden max-w-lg mx-auto text-left bg-slate-50/70 rounded-xl p-3 border border-slate-100">
+            <div class="text-[11px] font-bold text-slate-600 uppercase tracking-wide mb-2">
+              <i class="fa-solid fa-chart-line text-indigo-500 mr-1"></i> Score Progress History
+            </div>
+            <div id="res-history-list" class="flex flex-wrap gap-1.5"></div>
+          </div>
           <div class="flex flex-wrap items-center justify-center gap-3 pt-2">
             <button onclick="reattemptQuiz()" class="px-5 py-2.5 rounded-xl text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 transition">
               <i class="fa-solid fa-rotate-right mr-1"></i> Re-attempt (Shuffle Options)
@@ -236,6 +256,39 @@
     let currentSmartStudy = 'history';
     let activeQuizSet = null;
     let userAnswers = {};
+
+    const PROGRESS_STORAGE_KEY = 'bseb_practice_progress_history_v1';
+
+    function loadProgressHistory() {
+      try {
+        const raw = localStorage.getItem(PROGRESS_STORAGE_KEY);
+        return raw ? JSON.parse(raw) : {};
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function saveProgressHistory(data) {
+      try {
+        localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(data));
+      } catch (e) {}
+    }
+
+    function recordAttemptScore(setKey, correct, total, pct) {
+      const all = loadProgressHistory();
+      if (!Array.isArray(all[setKey])) all[setKey] = [];
+      const prev = all[setKey].length > 0 ? all[setKey][all[setKey].length - 1] : null;
+      all[setKey].push({
+        attempt: all[setKey].length + 1,
+        correct,
+        total,
+        pct,
+        date: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+      });
+      saveProgressHistory(all);
+      const best = Math.max(...all[setKey].map(x => x.pct));
+      return { history: all[setKey], prev, best, attempts: all[setKey].length };
+    }
 
     // ==================== SMART STUDY BILINGUAL REVISION DATA (2027) ====================
     const SMART_STUDY_DATA = {
@@ -1155,7 +1208,15 @@
         ['Set 10', '23 Jan 2027', false],
       ];
       const meta = SUBJECT_META[currentSubject];
-      container.innerHTML = schedule.map(([name, date, unlocked]) => `
+      const allProgress = loadProgressHistory();
+      container.innerHTML = schedule.map(([name, date, unlocked]) => {
+        const setKey = `${currentSubject}::${name}`;
+        const hist = Array.isArray(allProgress[setKey]) ? allProgress[setKey] : [];
+        const hasAttempt = hist.length > 0;
+        const latest = hasAttempt ? hist[hist.length - 1] : null;
+        const best = hasAttempt ? Math.max(...hist.map(x => x.pct)) : 0;
+
+        return `
         <div class="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 flex flex-col justify-between gap-4">
           <div class="flex items-start justify-between gap-2">
             <div>
@@ -1168,9 +1229,25 @@
               <i class="fa-solid ${unlocked ? 'fa-lock-open' : 'fa-lock'}"></i> ${unlocked ? 'Unlocked' : 'Unlocks ' + date}
             </span>
           </div>
+          ${hasAttempt ? `
+            <div class="grid grid-cols-3 gap-2 bg-slate-50 rounded-xl p-2.5 border border-slate-100 text-center">
+              <div>
+                <div class="text-[10px] font-semibold text-slate-500 uppercase">Attempts</div>
+                <div class="text-sm font-bold text-slate-800">${hist.length}</div>
+              </div>
+              <div class="border-x border-slate-200">
+                <div class="text-[10px] font-semibold text-slate-500 uppercase">Latest</div>
+                <div class="text-sm font-bold text-indigo-600">${latest.pct}%</div>
+              </div>
+              <div>
+                <div class="text-[10px] font-semibold text-slate-500 uppercase">Best</div>
+                <div class="text-sm font-bold text-emerald-600">${best}%</div>
+              </div>
+            </div>
+          ` : ''}
           ${unlocked ? `
             <button onclick="openPracticeSet('${currentSubject}', '${name}')" class="w-full py-2.5 px-4 rounded-xl text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 transition flex items-center justify-center gap-2">
-              <i class="fa-solid fa-play"></i> Open Practice Set
+              <i class="fa-solid ${hasAttempt ? 'fa-rotate-right' : 'fa-play'}"></i> ${hasAttempt ? 'Re-attempt Practice Set' : 'Open Practice Set'}
             </button>
           ` : `
             <button disabled class="w-full py-2.5 px-4 rounded-xl text-sm font-bold text-slate-400 bg-slate-100 border border-slate-200 cursor-not-allowed">
@@ -1178,7 +1255,8 @@
             </button>
           `}
         </div>
-      `).join('');
+      `;
+      }).join('');
     }
 
     function shuffleArr(arr) {
@@ -1273,14 +1351,46 @@
       }).join('');
 
       const pct = Math.round((correct / total) * 100);
+      const setName = activeQuizSet.title.split('—')[1]?.trim() || 'Set 1';
+      const setKey = `${activeQuizSet.subject}::${setName}`;
+      const stats = recordAttemptScore(setKey, correct, total, pct);
+
       document.getElementById('res-subject-badge').textContent = SUBJECT_META[activeQuizSet.subject].name;
       document.getElementById('res-title').textContent = activeQuizSet.title;
       document.getElementById('res-score-big').textContent = correct;
       document.getElementById('res-total-big').textContent = `/ ${total}`;
       document.getElementById('res-pct-badge').textContent = `${pct}%`;
 
+      document.getElementById('res-attempts').textContent = stats.attempts;
+      document.getElementById('res-prev').textContent = stats.prev ? `${stats.prev.pct}%` : '--';
+      document.getElementById('res-best').textContent = `${stats.best}%`;
+
+      const historyBox = document.getElementById('res-history-box');
+      const historyList = document.getElementById('res-history-list');
+      if (stats.history.length > 0) {
+        historyBox.classList.remove('hidden');
+        historyList.innerHTML = stats.history.map(item => `
+          <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${item.pct === stats.best ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-white text-slate-700 border-slate-200'}">
+            #${item.attempt}: <strong>${item.correct}/${item.total} (${item.pct}%)</strong>
+          </span>
+        `).join('');
+      }
+
       document.getElementById('quiz-section').classList.add('hidden');
       document.getElementById('results-section').classList.remove('hidden');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function reattemptQuiz() {
+      if (!activeQuizSet) return;
+      openPracticeSet(activeQuizSet.subject, activeQuizSet.title.split('—')[1]?.trim() || 'Set 1');
+    }
+
+    function exitQuiz() {
+      document.getElementById('quiz-section').classList.add('hidden');
+      document.getElementById('results-section').classList.add('hidden');
+      document.getElementById('sets-section').classList.remove('hidden');
+      renderSetsList();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
